@@ -1,0 +1,18 @@
+[build-system]
+requires = ["scikit-build-core>=0.10", "pybind11>=3.0"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "tsy"
+version = "0.1.0"
+description = "U.S. Treasury curve fitting and relative-value research, C++ core with Python bindings"
+requires-python = ">=3.10"
+dependencies = ["numpy"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+research = ["pandas", "pyarrow", "scipy", "statsmodels", "matplotlib", "jupyter", "jupytext"]
+
+[tool.scikit-build]
+wheel.packages = ["python/tsy"]
+cmake.define.TSY_BUILD_TESTS = "OFF"
