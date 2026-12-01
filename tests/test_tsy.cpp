@@ -51,6 +51,13 @@ TEST_CASE("yield_from_price inverts clean_price") {
   for (double y : {0.001, 0.03, 0.045, 0.08}) CHECK_THAT(tsy::yield_from_price(b, s, tsy::clean_price(b, s, y)), WithinAbs(y, 1e-12));
 }
 
+TEST_CASE("yield_from_price handles extreme prices and rejects impossible ones") {
+  const Bond b{0.02, d(2027, 2, 15)};
+  const Date s = d(2026, 12, 1);
+  for (double y : {-0.5, 1.5, 6.0}) CHECK_THAT(tsy::yield_from_price(b, s, tsy::clean_price(b, s, y)), WithinAbs(y, 1e-10));
+  CHECK_THROWS_AS(tsy::yield_from_price(b, s, 1000.0), std::domain_error);
+}
+
 TEST_CASE("modified duration matches a finite difference") {
   const Bond b{0.03, d(2045, 5, 15)};
   const Date s = d(2026, 1, 20);

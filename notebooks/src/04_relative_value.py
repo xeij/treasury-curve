@@ -41,7 +41,7 @@ print(f"{len(dates):,} days, {res.cusip.nunique():,} bonds, {len(res):,} bond-da
 # the Treasury market itself.
 
 # %%
-events = {"Lehman": "2008-09-15", "Taper tantrum": "2013-06-19", "Covid dash for cash": "2020-03-16",
+events = {"Lehman": "2008-09-15", "Taper tantrum": "2013-06-19", "Covid": "2020-03-16",
           "SVB": "2023-03-10"}
 ax = curves.rmse_bp.plot(lw=0.5, alpha=0.6, label="daily")
 curves.rmse_bp.rolling(21).median().plot(ax=ax, lw=1.5, color="k", label="1-month median")
@@ -56,6 +56,22 @@ plt.savefig("../docs/market_noise.png", dpi=150, bbox_inches="tight")
 plt.show()
 yearly = curves.rmse_bp.groupby(curves.index.year).median()
 print(yearly.round(1).rename("median daily RMSE (bp)").to_frame().T.to_string())
+
+# %% [markdown]
+# Three episodes stand out: late 2008 (the worst days, around 20 bp, are in December 2008), the March 2020
+# "dash for cash" (the weekly median roughly tripled), and 2022–2024, after the fastest rate increases in four
+# decades left bonds issued at near-zero coupons trading far below par next to new high-coupon issues. In the
+# 10–20 year range, how far a bond trades below par lines up closely with how cheap it is to the curve. Most of
+# those bonds are low-coupon 20-year issues from 2020–21, though, so this cannot be separated from the
+# well-known cheapness of the 20-year sector.
+
+# %%
+print(curves.rmse_bp["2020-02-15":"2020-04-30"].resample("W").median().round(1).rename("weekly median (bp)")
+      .to_frame().T.to_string())
+fitted = res[res.in_fit].assign(discount=lambda d: 100 - d.eod)
+mid = fitted[(fitted.years > 10) & (fitted.years <= 20)]
+corr = mid.groupby(mid.date.dt.year).apply(lambda g: g.discount.corr(g.resid_bp))
+print(corr.loc[2015:].round(2).rename("10-20y: corr(discount to par, residual)").to_frame().T.to_string())
 
 # %% [markdown]
 # ## 2. The on-the-run premium
@@ -219,7 +235,7 @@ cost_grid.index = ["spread 1/128", "spread 1/32", "spread 1/16"]
 print(cost_grid.round(2).to_string())
 
 # %% [markdown]
-# **Holding period.** The half-lives in section 3 are 2–6 months, far longer than a week, so most of each
+# **Holding period.** Outside the shortest bucket, the half-lives in section 3 are 1.5 to 7 months, far longer than a week, so most of each
 # week's cost buys very little convergence. This variant was added *after* seeing the weekly results, so it is
 # one more test on the same data and its t-statistic should be read with that in mind: the book is rebuilt every
 # 20 trading days instead of every 5.
@@ -233,4 +249,32 @@ for name, pnl_ in monthly.items():
 pnl = results[best]
 periods = {"2008-06 to 2009-12": ("2008-06", "2009-12"), "2010 to 2019": ("2010", "2019"),
            "2020": ("2020", "2020"), "2021 to 2026": ("2021", "2026")}
-print(pd.DataFrame({k: summarise(pnl.loc[a:b]).loc["net"] for k, (a, b) in periods.items()}).T.round(2).to_string())
+rows = {}
+for k, (a, b) in periods.items():
+    t = summarise(pnl.loc[a:b])
+    rows[k] = {"gross (bp/week)": t.loc["gross", "mean (bp/period)"], "gross Sharpe": t.loc["gross", "annual Sharpe"],
+               "net (bp/week)": t.loc["net", "mean (bp/period)"], "net t-stat": t.loc["net", "t-stat (Newey-West)"]}
+print(pd.DataFrame(rows).T.round(2).to_string())
+
+# %% [markdown]
+# ## Conclusions
+#
+# * **Mispricing is small and episodic.** On a typical day bonds sit within about 2 bp of a smooth curve. The
+#   dispersion reached about 20 bp in December 2008, roughly tripled in the March 2020 dash for cash, and stayed
+#   elevated through 2022–2024.
+# * **Liquidity is priced.** On-the-run issues yield less than the curve: about 6 bp on average for the 10-year,
+#   1–2 bp for the 2- to 5-year. The 20-year bond is the exception and trades cheap.
+# * **Residuals persist for months.** Half-lives run from about 1.5 months (2–5 years) to about 7 months
+#   (10–20 years). The faster apparent reversion of short bonds is partly 1/32 rounding noise: their
+#   one-day persistence is 0.83, against 0.99 for bonds over 5 years.
+# * **The rich/cheap signal is real but too small to trade at these assumptions.** Buying cheap and selling rich
+#   earns about 0.26 bp of yield per week per unit of DV01 before costs (t = 7.3), but a round trip at a 1/32
+#   spread costs about 1 bp. The strategy loses money even at 1/128 spreads with weekly turnover, and roughly
+#   breaks even with monthly turnover. The gross edge was largest in 2008–09 (about 1 bp a week) and has shrunk
+#   to about 0.14 bp since 2021.
+# * **Timing discipline matters.** Trading at the same close that produced the signal would have overstated the
+#   gross edge by about 55%, which is measurement noise rather than tradable convergence.
+#
+# Turning this into a strategy would need executable bid-ask quotes, repo financing costs (some bonds are
+# expensive to borrow, which is often *why* they are rich), and a rule that trades only when a residual is
+# larger than the cost of trading it.

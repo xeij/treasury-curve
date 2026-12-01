@@ -70,13 +70,22 @@ double clean_price(const Bond& b, Date settle, double yield) {
 double yield_from_price(const Bond& b, Date settle, double clean) {
   const double target = clean + accrued_interest(b, settle);
   double y = b.coupon > 0.0 ? b.coupon : 0.03;
-  for (int i = 0; i < 100; ++i) {
+  for (int i = 0; i < 50; ++i) {
     const auto [p, d] = dirty_price(b, settle, y);
     const double step = (p - target) / d;
     y -= step;
     if (std::abs(step) < 1e-13) return y;
+    if (!std::isfinite(y) || y <= -1.9) break;  // Newton left the region where price is defined
   }
-  throw std::runtime_error("yield_from_price did not converge");
+  // Fallback: bisection. Price falls monotonically in yield, so bracket and halve.
+  double lo = -1.9, hi = 10.0;
+  if (dirty_price(b, settle, lo).dirty < target || dirty_price(b, settle, hi).dirty > target)
+    throw std::domain_error("no yield in (-190%, 1000%) reproduces this price");
+  while (hi - lo > 1e-14) {
+    const double mid = 0.5 * (lo + hi);
+    (dirty_price(b, settle, mid).dirty > target ? lo : hi) = mid;
+  }
+  return 0.5 * (lo + hi);
 }
 
 double modified_duration(const Bond& b, Date settle, double yield) {

@@ -61,26 +61,43 @@ plt.show()
 # %% [markdown]
 # ## One day
 #
-# The most recent date. Each dot is a bond's yield; the line is the yield the fitted curve implies for that same
-# bond. On-the-run issues are shown but not fitted.
+# The most recent date. Dots are bond yields and black dashes are the yields the fitted curve implies for those
+# same bonds. The grey line is the curve expressed as **par yields**, the coupon a new bond of each maturity would
+# need to price at 100: $\text{par}(T) = 2\,\frac{1 - DF(T)}{\sum_{k} DF(t_k)}$ for semiannual coupons.
+#
+# Beyond 15 years the bonds sit above the par line while their residuals are near zero. That is the *coupon
+# effect*, not a fitting error: most long bonds outstanding in 2026 were issued with low coupons in 2020–21 and
+# trade at a discount, and a discount bond's yield is pulled toward the zero rate at its maturity, which here is
+# above the par yield.
 
 # %%
 day = panel[panel.date == panel.date.max()]
 curve, bonds = curves.fit_day(day)
 print({k: round(v, 4) if isinstance(v, float) else v for k, v in curve.items()})
 
+params = [curve[k] for k in ["b0", "b1", "b2", "b3", "tau1", "tau2"]]
+t = np.arange(1, 61) / 2
+df = np.exp(-tsy.nss_zero(params, t) * t)
+par = 2 * (1 - df) / np.cumsum(df)
+
 fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(10, 7), sharex=True, gridspec_kw={"height_ratios": [2, 1]})
-b = bonds.sort_values("years")
-model_yield = tsy.yield_from_price(b.coupon.to_numpy(), data.day_numbers(b.maturity),
-                                   data.day_numbers(b.settle.iloc[:1])[0], b.model.to_numpy())
-ax1.plot(b.years, model_yield * 100, color="k", lw=1, label="curve-implied yield")
-for mask, style in [(b.in_fit, dict(s=10, label="fitted")), (b.on_the_run, dict(s=40, marker="*", label="on-the-run")),
-                    (~b.in_fit & ~b.on_the_run, dict(s=10, marker="x", label="excluded"))]:
-    ax1.scatter(b.years[mask], b.yield_obs[mask] * 100, **style)
+b = bonds[bonds.years > 0.5].sort_values("years")
+excluded = ~b.in_fit & ~b.on_the_run
+ax1.plot(t[t >= 1], par[t >= 1] * 100, color="0.6", lw=1.2, label="fitted curve as par yields")
+ax1.scatter(b.years[b.in_fit], b.yield_obs[b.in_fit] * 100, s=10, label="fitted bonds")
+model_yield = b.yield_obs - b.resid_bp / 1e4
+ax1.scatter(b.years[b.years > 1], model_yield[b.years > 1] * 100, marker="_", s=40, color="k", lw=1,
+            label="curve-implied yield of each bond")
+ax1.scatter(b.years[b.on_the_run], b.yield_obs[b.on_the_run] * 100, s=60, marker="*", label="on-the-run")
+ax1.scatter(b.years[excluded], b.yield_obs[excluded] * 100, s=12, marker="x", label="excluded")
 ax1.set_ylabel("yield (%)")
 ax1.set_title(f"Treasury yields and fitted curve, {b.date.iloc[0].date()} (RMSE {curve['rmse_bp']:.2f} bp)")
 ax1.legend(frameon=False)
-ax2.scatter(b.years[b.years > 1], b.resid_bp[b.years > 1], s=8)
+r = b[b.years > 1]
+ax2.scatter(r.years[r.in_fit], r.resid_bp[r.in_fit], s=8, label="fitted")
+ax2.scatter(r.years[r.on_the_run], r.resid_bp[r.on_the_run], s=50, marker="*", color="C1", label="on-the-run")
+ax2.scatter(r.years[~r.in_fit & ~r.on_the_run], r.resid_bp[~r.in_fit & ~r.on_the_run], s=12, marker="x",
+            color="C2", label="excluded")
 ax2.axhline(0, color="k", lw=0.8)
 ax2.set_ylabel("residual (bp)\n+ = cheap")
 ax2.set_xlabel("years to maturity")

@@ -4,6 +4,9 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
+#include <limits>
+#include <stdexcept>
+
 #include "tsy/bond.hpp"
 #include "tsy/curve.hpp"
 
@@ -31,8 +34,13 @@ PYBIND11_MODULE(_tsy, m) {
         }),
         py::arg("coupon"), py::arg("maturity"), py::arg("settle"), py::arg("yield_"));
 
+  // NaN for a price no yield can produce, so one bad row does not abort a whole array.
   m.def("yield_from_price", py::vectorize([](double coupon, long long maturity, long long settle, double clean) {
-          return tsy::yield_from_price(Bond{coupon, day(maturity)}, day(settle), clean);
+          try {
+            return tsy::yield_from_price(Bond{coupon, day(maturity)}, day(settle), clean);
+          } catch (const std::domain_error&) {
+            return std::numeric_limits<double>::quiet_NaN();
+          }
         }),
         py::arg("coupon"), py::arg("maturity"), py::arg("settle"), py::arg("clean"));
 
