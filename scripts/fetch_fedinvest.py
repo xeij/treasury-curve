@@ -59,10 +59,15 @@ def main():
     while day <= args.end:
         out = OUT_DIR / f"{day.isoformat()}.csv"
         if day.weekday() < 5 and not out.exists():
-            csv = fetch_day(day)
-            out.write_bytes(csv)
-            n = len(csv.splitlines())
-            print(f"{day}  {n} securities")
+            for attempt in range(5):
+                try:
+                    csv = fetch_day(day)
+                    out.write_bytes(csv)
+                    print(f"{day}  {len(csv.splitlines())} securities", flush=True)
+                    break
+                except (OSError, RuntimeError) as e:  # urllib errors are OSErrors
+                    print(f"{day}  attempt {attempt + 1} failed: {e}", flush=True)
+                    time.sleep(10 * 2**attempt)
             time.sleep(args.delay)
         day += dt.timedelta(days=1)
 
